@@ -165,9 +165,9 @@ def normal_convert_out(n):
     return (x, z, y)
 
 
-def uv_convert_in(u, v):
-    # The C# code did not flip V; leave as-is
-    return (u, v)
+def flip_uv_v(u, v):
+    """Convert either way between game (top-left) and Blender (bottom-left) UVs."""
+    return (u, 1.0 - v)
 
 
 def quaternion_to_euler_zxy(q):

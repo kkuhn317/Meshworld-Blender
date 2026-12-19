@@ -230,7 +230,7 @@ def build_geometry_mesh(m, verts, filepath, custom_texture_dir,
                     if key not in vert_index_map:
                         pos = fmt.convert_in_vertex((v["X"], v["Y"], v["Z"]))
                         norm = fmt.normal_convert_in_vertex((v["NX"], v["NY"], v["NZ"]))
-                        uv = (v["U"], v["V"])
+                        uv = fmt.flip_uv_v(v["U"], v["V"])
                         vert_index_map[key] = len(all_verts)
                         all_verts.append((pos, norm, uv))
                     face.append(vert_index_map[key])

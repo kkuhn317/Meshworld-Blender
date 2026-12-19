@@ -272,7 +272,7 @@ def export_object_geometry(obj, global_verts):
             pos = tuple(v.co)
             normal = tuple(mesh.loops[loop_index].normal)
             if uv_layer:
-                uv = tuple(uv_layer.data[loop_index].uv)
+                uv = fmt.flip_uv_v(*uv_layer.data[loop_index].uv)
             else:
                 uv = (1.0, 1.0)
 

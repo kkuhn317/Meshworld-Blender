@@ -62,9 +62,8 @@ def import_mesh(filepath, custom_texture_dir=""):
                         pos = fmt.convert_in_vertex((v["X"], v["Y"], v["Z"]))
                         norm = fmt.normal_convert_in_vertex((v["NX"], v["NY"], v["NZ"]))
                         vert_index_map[key] = len(all_verts)
-                        # Game textures are D3D top-left origin; Blender UVs
-                        # are OpenGL bottom-left. Flip V so the preview matches.
-                        all_verts.append((pos, norm, (v["U"], 1.0 - v["V"])))
+                        uv = fmt.flip_uv_v(v["U"], v["V"])
+                        all_verts.append((pos, norm, uv))
                     face.append(vert_index_map[key])
                 all_faces.append(tuple(face))
 
@@ -196,9 +195,9 @@ def _export_object_geometry(obj):
             wpos = world_matrix @ Vector(v.co)
             wno = (world_n3 @ Vector(mesh.loops[loop_index].normal)).normalized()
             if uv_layer:
-                uv = tuple(uv_layer.data[loop_index].uv)
+                uv = fmt.flip_uv_v(*uv_layer.data[loop_index].uv)
             else:
-                uv = (1.0, 1.0)
+                uv = (1.0, 0.0)
             pos = tuple(wpos)
             normal = tuple(wno)
             key = (round(pos[0], 6), round(pos[1], 6), round(pos[2], 6),
@@ -222,8 +221,7 @@ def _export_object_geometry(obj):
         file_verts.append({
             "X": fp[0], "Y": fp[1], "Z": fp[2],
             "NX": fn[0], "NY": fn[1], "NZ": fn[2],
-            # Flip V back to D3D top-left origin (see import).
-            "U": uv[0], "V": 1.0 - uv[1],
+            "U": uv[0], "V": uv[1],
         })
 
     n = len(local_verts)
