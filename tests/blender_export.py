@@ -75,6 +75,45 @@ def check_export(folder):
             assert loop.normal.angle(Vector((1, 1, 1))) < 0.003
 
 
+def check_model(folder):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.mesh.primitive_cube_add(location=(1, 2, 3))
+    obj = bpy.context.object
+    mat = bpy.data.materials.new("JPEG")
+    mat.use_nodes = True
+    mat.meshworld.meshworld_texture = "part.jpg"
+    obj.data.materials.append(mat)
+    source = folder / "part.jpg"
+    image = bpy.data.images.new("part", width=2, height=2)
+    image.filepath_raw = str(source)
+    image.file_format = "JPEG"
+    image.save()
+    mat.node_tree.nodes.new("ShaderNodeTexImage").image = image
+    bpy.context.view_layer.update()
+    model = folder / "part.MESH"
+    models.export_mesh(str(model))
+    groups, lo, hi = models.meshio.read_mesh(model.read_bytes())
+    assert groups[0]["center"] == (50, 100, 150)
+    assert groups[0]["texture"] == "part.jpg"
+    assert (folder / "textures" / "part.jpg").read_bytes() == source.read_bytes()
+
+    # Authored centers can be unrelated to the geometry's centroid.
+    groups[0]["center"] = (2, 3, 4)
+    with model.open("wb") as stream:
+        models.meshio.write_mesh(stream, groups, lo, hi)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    models.import_mesh(str(model), str(folder / "textures"))
+    obj = next(iter(bpy.context.scene.objects))
+    obj.select_set(True)
+    obj.location = (1, 2, 3)
+    obj.scale = (2, 3, 4)
+    bpy.context.view_layer.update()
+    models.export_mesh(str(model))
+    groups, _, _ = models.meshio.read_mesh(model.read_bytes())
+    assert groups[0]["center"] == (54, 109, 166)
+    assert groups[0]["texture"] == "part.jpg"
+
+
 if __name__ == "__main__":
     if not bpy.app.background:
         raise RuntimeError("Run only in a fresh background Blender process")
@@ -82,4 +121,5 @@ if __name__ == "__main__":
     addon.register()
     with TemporaryDirectory() as directory:
         check_export(Path(directory))
+        check_model(Path(directory))
     print("Export regression checks passed")

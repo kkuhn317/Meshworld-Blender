@@ -2,10 +2,11 @@
 import bpy
 import math
 import os
+import shutil
 from mathutils import Vector
 
 from . import meshworld_format as fmt
-from .meshworld_material import get_meshworld_material_data, normalize_texture_name
+from .meshworld_material import get_meshworld_material_data, texture_export_info
 
 
 FOLDER_NAMES = {"RefPoints", "Splines", "Lights", "Level_Root", "SceneMetadata"}
@@ -364,41 +365,13 @@ def write_textures(filepath, geom_objects):
     for obj in geom_objects:
         evaluated = obj.evaluated_get(depsgraph)
         for slot in evaluated.material_slots:
-            mat = slot.material
-            if not mat or not mat.use_nodes:
+            name, src = texture_export_info(slot.material)
+            if not src or name in copied or not os.path.isfile(src):
                 continue
-            tex_name = None
-            # Prefer custom property
-            if hasattr(mat, "meshworld") and mat.meshworld.meshworld_texture:
-                tex_name = mat.meshworld.meshworld_texture
-            # Find image node
-            if not tex_name:
-                for node in mat.node_tree.nodes:
-                    if node.type == "TEX_IMAGE" and node.image:
-                        tex_name = os.path.basename(node.image.filepath)
-                        break
-            if not tex_name:
-                continue
-
-            norm = normalize_texture_name(tex_name)
-            if norm in copied:
-                continue
-            copied.add(norm)
-
-            for node in mat.node_tree.nodes:
-                if node.type == "TEX_IMAGE" and node.image:
-                    src = node.image.filepath
-                    if src.startswith("//"):
-                        src = bpy.path.abspath(src)
-                    if src and os.path.isfile(src):
-                        ext = os.path.splitext(src)[1].lower() or ".png"
-                        dst = os.path.join(tex_dir, os.path.splitext(norm)[0] + ext)
-                        try:
-                            import shutil
-                            shutil.copy2(src, dst)
-                        except Exception:
-                            pass
-                    break
+            dst = os.path.join(tex_dir, name)
+            if not os.path.exists(dst) or not os.path.samefile(src, dst):
+                shutil.copy2(src, dst)
+            copied.add(name)
 
 
 def strip_blender_suffix(name):

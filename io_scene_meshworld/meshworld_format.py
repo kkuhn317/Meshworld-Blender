@@ -118,9 +118,9 @@ def find_texture_path(texture_name, meshworld_path, custom_texture_dir=""):
             break
 
     def add_search_dir(d):
-        for ext in (".png", ".bmp", ".tga", ".jpg"):
-            candidates.append(os.path.join(d, base + ext))
         candidates.append(os.path.join(d, texture_name))
+        for ext in (".png", ".bmp", ".tga", ".jpg", ".jpeg"):
+            candidates.append(os.path.join(d, base + ext))
 
     if custom_texture_dir and os.path.isdir(custom_texture_dir):
         add_search_dir(custom_texture_dir)

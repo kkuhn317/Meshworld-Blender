@@ -5,6 +5,7 @@ only converts between parsed groups and Blender objects.
 """
 import bpy
 import os
+from mathutils import Vector
 
 from . import meshworld_format as fmt
 from . import meshworld_mesh as meshio
@@ -80,6 +81,9 @@ def import_mesh(filepath, custom_texture_dir=""):
                 uv_layer.data[loop_idx].uv = all_verts[vert_idx][2]
 
         obj = bpy.data.objects.new(name, mesh)
+        # The authored center can differ from both the origin and vertex mean.
+        # meshio already arranged the axes in Blender order, still in game units.
+        obj["mw_mesh_center"] = g["center"]
         coll.objects.link(obj)
 
         texture_path = fmt.find_texture_path(g["texture"], filepath, custom_texture_dir)
@@ -120,9 +124,14 @@ def export_mesh(filepath):
         for material, verts, triangles in object_material_groups(obj, default_uv=(1.0, 0.0)):
             strips = [{"triangle_count": len(strip) - 2, "verts": [verts[i] for i in strip]}
                       for strip in generate_vertex_strips(triangles)]
-            positions = [fmt.convert_in_vertex((v["X"], v["Y"], v["Z"])) for v in verts]
-            all_positions.extend((v["X"], v["Z"], v["Y"]) for v in verts)
-            center = tuple(sum(axis) / len(positions) for axis in zip(*positions))
+            positions = [(v["X"], v["Z"], v["Y"]) for v in verts]
+            all_positions.extend(positions)
+            if "mw_mesh_center" in obj:
+                world = obj.matrix_world
+                center = world.to_3x3() @ Vector(obj["mw_mesh_center"]) + world.translation * 50.0
+            else:
+                # New Blender parts have no authored center. Average in game units.
+                center = tuple(sum(axis) / len(positions) for axis in zip(*positions))
             groups.append({
                 **material,
                 "name": strip_blender_suffix(obj.name),

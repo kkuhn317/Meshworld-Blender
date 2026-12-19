@@ -87,52 +87,36 @@ def make_material(name, diffuse, ambient, specular, emissive, power, has_reflect
         except Exception:
             pass
         links.new(tex_image.outputs["Color"], principled.inputs["Base Color"])
-        # Store texture name without extension for export
-        if texture_name:
-            mw.meshworld_texture = texture_name
 
     return mat
 
 
-def get_meshworld_texture_name(mat):
-    """Return the texture name to write for a material, or None."""
-    if not mat or not mat.use_nodes:
-        return None
-
-    # Authoritative: custom property
-    mw_tex = getattr(mat, "meshworld", None)
-    if mw_tex and mw_tex.meshworld_texture:
-        name = mw_tex.meshworld_texture
-        return normalize_texture_name(name)
-
-    # Fallback: image node
-    for node in mat.node_tree.nodes:
-        if node.type == "TEX_IMAGE" and node.image:
-            name = os.path.basename(node.image.filepath)
-            return normalize_texture_name(name)
-    return None
-
-
-def normalize_texture_name(name):
+def texture_export_info(mat):
+    """Resolve the binary reference and copy source together, without transcoding."""
+    mw = getattr(mat, "meshworld", None)
+    name = mw.meshworld_texture if mw else ""
+    source = None
+    if mat and mat.use_nodes:
+        for node in mat.node_tree.nodes:
+            if node.type == "TEX_IMAGE" and node.image and node.image.filepath:
+                source = bpy.path.abspath(node.image.filepath, library=node.image.library)
+                break
+    name = os.path.basename(name or source or "")
     if not name:
-        return None
-    base = name
-    for ext in (".bmp", ".png", ".tga", ".jpg", ".jpeg"):
-        if base.lower().endswith(ext):
-            base = base[: -len(ext)]
-            break
-    # The C# code forced .bmp for checker textures, .png otherwise
-    if base in {
-        "BlueChecker",
-        "BrightGreenChecker",
-        "GreenChecker",
-        "OrangeChecker",
-        "PinkChecker",
-        "PurpleChecker",
-        "RedChecker",
-    }:
-        return base + ".bmp"
-    return base + ".png"
+        return None, None
+    base, ext = os.path.splitext(name)
+    source_ext = os.path.splitext(source)[1] if source else ""
+    if source_ext and source_ext.lower() != ext.lower():
+        return base + source_ext, source
+    if ext:
+        return name, source
+    return base + (".bmp" if base in CHECKER_TEXTURES else ".png"), source
+
+
+CHECKER_TEXTURES = {
+    "BlueChecker", "BrightGreenChecker", "GreenChecker", "OrangeChecker",
+    "PinkChecker", "PurpleChecker", "RedChecker",
+}
 
 
 def get_meshworld_material_data(mat):
@@ -148,7 +132,7 @@ def get_meshworld_material_data(mat):
             "emissive": tuple(mw.emissive),
             "power": mw.power,
             "has_reflection": 1 if mw.has_reflection else 0,
-            "texture": get_meshworld_texture_name(mat),
+            "texture": texture_export_info(mat)[0],
         }
 
     # No custom props: derive from Principled BSDF
@@ -174,7 +158,7 @@ def get_meshworld_material_data(mat):
         "emissive": (0.0, 0.0, 0.0, 1.0),
         "power": power,
         "has_reflection": 0,
-        "texture": get_meshworld_texture_name(mat),
+        "texture": texture_export_info(mat)[0],
     }
 
 
