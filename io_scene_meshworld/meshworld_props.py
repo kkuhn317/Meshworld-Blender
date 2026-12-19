@@ -17,7 +17,7 @@ class MeshWorldMaterialProps(bpy.types.PropertyGroup):
         subtype="COLOR",
         size=4,
         min=0.0,
-        max=1.0,
+        soft_max=1.0,
         default=(0.0, 0.0, 0.0, 1.0),
     )
     ambient: FloatVectorProperty(
@@ -25,7 +25,7 @@ class MeshWorldMaterialProps(bpy.types.PropertyGroup):
         subtype="COLOR",
         size=4,
         min=0.0,
-        max=1.0,
+        soft_max=1.0,
         default=(0.9921, 0.9921, 0.9921, 1.0),
     )
     emissive: FloatVectorProperty(
@@ -33,7 +33,7 @@ class MeshWorldMaterialProps(bpy.types.PropertyGroup):
         subtype="COLOR",
         size=4,
         min=0.0,
-        max=1.0,
+        soft_max=1.0,
         default=(0.0, 0.0, 0.0, 1.0),
     )
     power: FloatProperty(

@@ -99,6 +99,13 @@ def check_model(folder):
 
     # Authored centers can be unrelated to the geometry's centroid.
     groups[0]["center"] = (2, 3, 4)
+    # The game uses material intensities above the color slider range.
+    intensities = {
+        "specular": (7.25, 7.25, 7.25, 0.5),
+        "ambient": (1.5, 0.25, 0.0, 1.0),
+        "emissive": (0.0, 2.5, 4.0, 1.0),
+    }
+    groups[0].update(intensities)
     with model.open("wb") as stream:
         models.meshio.write_mesh(stream, groups, lo, hi)
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -110,6 +117,8 @@ def check_model(folder):
     bpy.context.view_layer.update()
     models.export_mesh(str(model))
     groups, _, _ = models.meshio.read_mesh(model.read_bytes())
+    for field, expected in intensities.items():
+        assert groups[0][field] == expected, field
     assert groups[0]["center"] == (54, 109, 166)
     assert groups[0]["texture"] == "part.jpg"
 
