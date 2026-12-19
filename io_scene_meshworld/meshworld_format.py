@@ -1,6 +1,22 @@
 """Binary read/write helpers for the MESHWORLD format."""
 import struct
 import os
+import tempfile
+from contextlib import contextmanager
+
+
+@contextmanager
+def atomic_output(filepath):
+    """Replace the destination only after a complete, closed write."""
+    tmp = tempfile.NamedTemporaryFile(dir=os.path.dirname(os.path.abspath(filepath)),
+                                      suffix=".tmp", delete=False)
+    try:
+        with tmp:
+            yield tmp
+        os.replace(tmp.name, filepath)
+    finally:
+        if os.path.exists(tmp.name):
+            os.unlink(tmp.name)
 
 
 class MeshWorldReader:

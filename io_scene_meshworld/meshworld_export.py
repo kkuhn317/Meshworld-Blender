@@ -1,9 +1,8 @@
 """Export Blender scene to MESHWORLD."""
 import bpy
-import bmesh
 import math
 import os
-from mathutils import Vector, Matrix
+from mathutils import Vector
 
 from . import meshworld_format as fmt
 from .meshworld_material import get_meshworld_material_data, normalize_texture_name
@@ -48,17 +47,16 @@ def export_meshworld(filepath):
         show_warning("MESHWORLD Export",
                      "No REF:START ref point. The game needs one to spawn the ball. Exporting anyway.")
 
-    with open(filepath, "wb") as f:
+    with fmt.atomic_output(filepath) as f:
         writer = fmt.MeshWorldWriter(f)
 
         write_ref_points(writer, ref_points)
         write_splines(writer, splines)
         write_lights(writer, lights)
         write_background_and_ambient(writer, scene)
-        write_vertices_and_meshes(writer, geom_objects, scene)
+        write_vertices_and_meshes(writer, geom_objects)
 
-    # Write textures to a textures/ folder next to the MESHWORLD
-    write_textures(filepath, geom_objects)
+        write_textures(filepath, geom_objects)
 
 
 def write_ref_points(writer, ref_points):
@@ -70,10 +68,7 @@ def write_ref_points(writer, ref_points):
         name = strip_blender_suffix(name)
         writer.write_string(name)
 
-        pos = obj.location
-        writer.write_float(pos.x * 50.0)
-        writer.write_float(pos.y * 50.0)
-        writer.write_float(-pos.z * 50.0)
+        writer.write_vec3(fmt.convert_out(obj.matrix_world.translation))
 
         # Rotation: use object rotation Euler ZXY to match (RotZ, RotY, RotX)
         euler = obj.rotation_euler.copy()
@@ -146,16 +141,12 @@ def write_lights(writer, lights):
         light_data = obj.data
         writer.write_s32(obj.meshworld.light_type)
 
-        pos = obj.location
-        writer.write_float(pos.x * 50.0)
-        writer.write_float(pos.y * 50.0)
-        writer.write_float(-pos.z * 50.0)
+        writer.write_vec3(fmt.convert_out(obj.matrix_world.translation))
 
-        # Direction: sun points down -Z in local space
-        direction = obj.matrix_world @ Vector((0, 0, -1))
-        writer.write_float(direction.x * 50.0)
-        writer.write_float(direction.y * 50.0)
-        writer.write_float(-direction.z * 50.0)
+        # The second point is a target, not a unit direction.
+        forward = obj.matrix_world.to_quaternion() @ Vector((0, 0, -1))
+        target = obj.matrix_world.translation + forward * obj.get("mw_target_distance", 1.0)
+        writer.write_vec3(fmt.convert_out(target))
 
         col = light_data.color
         writer.write_float(col[0])
@@ -174,7 +165,7 @@ def write_background_and_ambient(writer, scene):
     writer.write_float(amb[2])
 
 
-def write_vertices_and_meshes(writer, geom_objects, scene):
+def write_vertices_and_meshes(writer, geom_objects):
     verts = []
     meshes = []
 
@@ -183,33 +174,17 @@ def write_vertices_and_meshes(writer, geom_objects, scene):
         if mesh_data:
             meshes.append(mesh_data)
 
+    if not verts:
+        raise ValueError("No triangles to export after applying modifiers.")
+
     writer.write_s32(len(verts))
     for v in verts:
         writer.write_vertex(v)
 
-    # Auto-compute root bounds from the exported vertices (file units,
-    # same space the importer stores in the scene props). Falls back to
-    # the scene values when there is no geometry.
-    if verts:
-        root_min = (
-            min(v["X"] for v in verts),
-            min(v["Y"] for v in verts),
-            min(v["Z"] for v in verts),
-        )
-        root_max = (
-            max(v["X"] for v in verts),
-            max(v["Y"] for v in verts),
-            max(v["Z"] for v in verts),
-        )
-    else:
-        root_min = scene.meshworld.root_bound_min
-        root_max = scene.meshworld.root_bound_max
-    writer.write_float(root_min[0])
-    writer.write_float(root_min[1])
-    writer.write_float(root_min[2])
-    writer.write_float(root_max[0])
-    writer.write_float(root_max[1])
-    writer.write_float(root_max[2])
+    root_min = tuple(min(v[k] for v in verts) for k in "XYZ")
+    root_max = tuple(max(v[k] for v in verts) for k in "XYZ")
+    writer.write_vec3(root_min)
+    writer.write_vec3(root_max)
 
     writer.write_s32(len(meshes))
     for m in meshes:
@@ -245,98 +220,55 @@ def write_vertices_and_meshes(writer, geom_objects, scene):
                 writer.write_s32(s["vertex_offset"])
 
 
+def object_material_groups(obj, default_uv=(1.0, 1.0)):
+    """Collect evaluated triangles by material slot in game coordinates."""
+    evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    mesh = evaluated.to_mesh()
+    try:
+        if not mesh or not mesh.polygons:
+            return []
+        mesh.calc_loop_triangles()
+        uv_layer = mesh.uv_layers.active
+        world = evaluated.matrix_world
+        normal_matrix = world.to_3x3().inverted_safe().transposed()
+        mirrored = world.to_3x3().determinant() < 0
+        groups = {}
+        for tri in mesh.loop_triangles:
+            index = tri.material_index
+            if index not in groups:
+                slot = evaluated.material_slots[index] if index < len(evaluated.material_slots) else None
+                material = get_meshworld_material_data(slot.material if slot else None)
+                groups[index] = (material, [], [], {})
+            _, vertices, triangles, indices = groups[index]
+            face = []
+            for i in tri.loops:
+                loop = mesh.loops[i]
+                pos = fmt.convert_out_vertex(world @ mesh.vertices[loop.vertex_index].co)
+                normal = fmt.normal_convert_out_vertex((normal_matrix @ loop.normal).normalized())
+                uv = fmt.flip_uv_v(*uv_layer.data[i].uv) if uv_layer else default_uv
+                key = pos + normal + uv
+                if key not in indices:
+                    indices[key] = len(vertices)
+                    vertices.append(dict(zip(("X", "Y", "Z", "NX", "NY", "NZ", "U", "V"), key)))
+                face.append(indices[key])
+            if mirrored:
+                face.reverse()
+            triangles.append(tuple(face))
+        return [(mat, verts, tris) for mat, verts, tris, _ in groups.values()]
+    finally:
+        evaluated.to_mesh_clear()
+
+
 def export_object_geometry(obj, global_verts):
-    """Flatten one Blender mesh object into MESHWORLD vertex/strip data."""
-    depsgraph = bpy.context.evaluated_depsgraph_get()
-    eval_obj = obj.evaluated_get(depsgraph)
-    mesh = eval_obj.to_mesh()
-    if not mesh or not mesh.polygons:
-        eval_obj.to_mesh_clear()
-        return None
-
-    mesh.calc_loop_triangles()
-
-    # NOTE: no calc_normals_split() call. It was removed in Blender 5.1;
-    # loop normals are available without it.
-    uv_layer = mesh.uv_layers.active
-
-    # Collect unique local vertices
-    local_verts = []  # list of (pos, normal, uv)
-    vert_map = {}
-    triangles = []  # list of (i0, i1, i2) into local_verts
-
-    for tri in mesh.loop_triangles:
-        face = []
-        for loop_index in tri.loops:
-            v = mesh.vertices[mesh.loops[loop_index].vertex_index]
-            pos = tuple(v.co)
-            normal = tuple(mesh.loops[loop_index].normal)
-            if uv_layer:
-                uv = fmt.flip_uv_v(*uv_layer.data[loop_index].uv)
-            else:
-                uv = (1.0, 1.0)
-
-            key = (round(pos[0], 6), round(pos[1], 6), round(pos[2], 6),
-                   round(normal[0], 6), round(normal[1], 6), round(normal[2], 6),
-                   round(uv[0], 6), round(uv[1], 6))
-            if key not in vert_map:
-                vert_map[key] = len(local_verts)
-                local_verts.append((pos, normal, uv))
-            face.append(vert_map[key])
-        triangles.append(tuple(face))
-
-    eval_obj.to_mesh_clear()
-
-    if not triangles:
-        return None
-
-    # Stripify
-    strips = generate_vertex_strips(triangles)
-
-    # Build geom
-    material = obj.data.materials[0] if obj.data.materials else None
-    mat_data = get_meshworld_material_data(material)
-
-    g = {
-        "name": strip_blender_suffix(obj.name),
-        "ambient": mat_data["ambient"],
-        "diffuse": mat_data["diffuse"],
-        "specular": mat_data["specular"],
-        "emissive": mat_data["emissive"],
-        "power": mat_data["power"],
-        "has_reflection": mat_data["has_reflection"],
-        "texture": mat_data["texture"],
-        "strips": [],
-    }
-
-    world_matrix = obj.matrix_world
-    for strip in strips:
-        vertex_offset = len(global_verts)
-        triangle_count = len(strip) - 2
-        g["strips"].append({
-            "triangle_count": triangle_count,
-            "vertex_offset": vertex_offset,
-        })
-        for local_idx in strip:
-            pos, normal, uv = local_verts[local_idx]
-            world_pos = world_matrix @ Vector(pos)
-            world_no = (world_matrix.to_3x3() @ Vector(normal)).normalized()
-
-            file_pos = fmt.convert_out_vertex(world_pos)
-            file_no = fmt.normal_convert_out_vertex(world_no)
-
-            global_verts.append({
-                "X": file_pos[0],
-                "Y": file_pos[1],
-                "Z": file_pos[2],
-                "NX": file_no[0],
-                "NY": file_no[1],
-                "NZ": file_no[2],
-                "U": uv[0],
-                "V": uv[1],
-            })
-
-    return {"name": g["name"], "geoms": [g]}
+    name = strip_blender_suffix(obj.name)
+    geoms = []
+    for material, vertices, triangles in object_material_groups(obj):
+        strips = []
+        for strip in generate_vertex_strips(triangles):
+            strips.append({"triangle_count": len(strip) - 2, "vertex_offset": len(global_verts)})
+            global_verts.extend(vertices[i] for i in strip)
+        geoms.append({**material, "name": name, "strips": strips})
+    return {"name": name, "geoms": geoms} if geoms else None
 
 
 def generate_vertex_strips(triangles):
@@ -428,8 +360,11 @@ def write_textures(filepath, geom_objects):
     os.makedirs(tex_dir, exist_ok=True)
 
     copied = set()
+    depsgraph = bpy.context.evaluated_depsgraph_get()
     for obj in geom_objects:
-        for mat in obj.data.materials:
+        evaluated = obj.evaluated_get(depsgraph)
+        for slot in evaluated.material_slots:
+            mat = slot.material
             if not mat or not mat.use_nodes:
                 continue
             tex_name = None

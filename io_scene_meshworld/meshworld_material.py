@@ -19,6 +19,7 @@ def texture_interpolation(texture_name):
 def make_material(name, diffuse, ambient, specular, emissive, power, has_reflection, texture_path=None, texture_name=""):
     """Create a Blender material matching a MESHWORLD geom."""
     mat = bpy.data.materials.new(name=name or "Material")
+    mat.diffuse_color = diffuse
     mat.use_nodes = True
     tree = mat.node_tree
     nodes = tree.nodes
@@ -136,6 +137,8 @@ def normalize_texture_name(name):
 
 def get_meshworld_material_data(mat):
     """Collect the Hamsterball material values for export."""
+    if mat is None:
+        return default_material_data()
     mw = getattr(mat, "meshworld", None)
     if mw:
         return {

@@ -252,7 +252,7 @@ def build_geometry_mesh(m, verts, filepath, custom_texture_dir,
         mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
         mesh.update()
 
-        # UVs
+        mesh.normals_split_custom_set_from_vertices([v[1] for v in all_verts])
         uv_layer = mesh.uv_layers.new(name="UVMap")
         for face in mesh.polygons:
             for loop_idx in face.loop_indices:
@@ -352,6 +352,7 @@ def build_light(lt):
 
     # Direction is stored as a point; make the sun point from position toward direction point
     dir_vec = Vector(lt["direction"]) - Vector(lt["position"])
+    obj["mw_target_distance"] = dir_vec.length
     if dir_vec.length > 0.0001:
         obj.rotation_euler = dir_vec.to_track_quat("-Z", "Y").to_euler()
 
