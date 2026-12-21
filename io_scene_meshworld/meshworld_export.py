@@ -3,7 +3,7 @@ import bpy
 import math
 import os
 import shutil
-from mathutils import Vector
+from mathutils import Euler, Vector
 
 from . import meshworld_format as fmt
 from .meshworld_material import get_meshworld_material_data, texture_export_info
@@ -71,16 +71,23 @@ def write_ref_points(writer, ref_points):
 
         writer.write_vec3(fmt.convert_out(obj.matrix_world.translation))
 
-        # Rotation: use object rotation Euler ZXY to match (RotZ, RotY, RotX)
-        euler = obj.rotation_euler.copy()
-        if obj.rotation_mode in {"ZXY", "ZYX", "YXZ", "XYZ", "XZY", "YZX"}:
-            euler = obj.matrix_world.to_euler(obj.rotation_mode)
-        else:
-            euler = obj.matrix_world.to_euler("ZXY")
+        # Keep the original angles when equivalent, including at gimbal lock.
+        # Some game actors read only one component of the reference rotation.
+        mw = obj.meshworld
+        original = (mw.ref_rotation_x, mw.ref_rotation_y, mw.ref_rotation_z)
+        reference = Euler(tuple(map(math.radians, original)), fmt.REF_ORDER)
+        world = obj.matrix_world.to_3x3().normalized()
 
-        writer.write_float(math.degrees(euler.z))
-        writer.write_float(math.degrees(euler.y))
-        writer.write_float(math.degrees(euler.x))
+        def matches_world(euler):
+            return all((a - b).length < 1e-6 for a, b in zip(world, euler.to_matrix()))
+
+        if matches_world(reference):
+            angles = original
+        elif obj.rotation_mode == fmt.REF_ORDER and matches_world(obj.rotation_euler):
+            angles = tuple(map(math.degrees, obj.rotation_euler))
+        else:
+            angles = tuple(map(math.degrees, world.to_euler(fmt.REF_ORDER)))
+        writer.write_vec3(fmt.ref_degrees_out(angles))
 
         # Material properties stored on object
         has_color = 1 if "mw_has_reflection" in obj or "mw_diffuse" in obj else 0

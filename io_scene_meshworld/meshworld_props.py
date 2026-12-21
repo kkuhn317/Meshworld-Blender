@@ -10,6 +10,12 @@ from bpy.props import (
 )
 from bpy.types import Material, Object, Scene
 
+from .meshworld_material import emission_value, update_emission
+
+
+def set_emission(mw, value):
+    mw.emissive = value
+
 
 class MeshWorldMaterialProps(bpy.types.PropertyGroup):
     specular: FloatVectorProperty(
@@ -28,7 +34,22 @@ class MeshWorldMaterialProps(bpy.types.PropertyGroup):
         soft_max=1.0,
         default=(0.9921, 0.9921, 0.9921, 1.0),
     )
+    # Keep the stored field compatible with existing .blend files.
+    emission_synced: BoolProperty(default=False, options={"HIDDEN"})
+    emissive_display: FloatVectorProperty(
+        name="Emissive",
+        description="Linear emission color times strength, with game alpha",
+        subtype="COLOR",
+        size=4,
+        min=0.0,
+        soft_max=1.0,
+        default=(0.0, 0.0, 0.0, 1.0),
+        get=emission_value,
+        set=set_emission,
+        options={"SKIP_SAVE"},
+    )
     emissive: FloatVectorProperty(
+        update=update_emission,
         name="Emissive",
         subtype="COLOR",
         size=4,

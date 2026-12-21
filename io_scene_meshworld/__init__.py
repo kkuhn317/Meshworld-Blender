@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Hamsterball MESHWORLD",
     "author": "BookwormKevin",
-    "version": (1, 0, 1),
+    "version": (1, 0, 2),
     "blender": (4, 0, 0),
     "location": "File > Import-Export",
     "description": "Import and export Hamsterball .MESHWORLD level files",

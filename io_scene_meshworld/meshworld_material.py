@@ -16,6 +16,52 @@ def texture_interpolation(texture_name):
     return "Linear"
 
 
+def emission_inputs(mat):
+    """Find constant emission on the shader driving the active surface."""
+    if not mat.use_nodes or not mat.node_tree:
+        return None
+    output = mat.node_tree.get_output_node("ALL")
+    if not output or not output.inputs["Surface"].is_linked:
+        return None
+    node = output.inputs["Surface"].links[0].from_node
+    if node.type == "BSDF_PRINCIPLED":
+        color, strength = node.inputs["Emission Color"], node.inputs["Emission Strength"]
+    elif node.type == "EMISSION":
+        color, strength = node.inputs["Color"], node.inputs["Strength"]
+    else:
+        return None
+    if color.is_linked or strength.is_linked:
+        return None
+    return color, strength
+
+
+def emission_value(mw):
+    """Read the same linear RGBA for the material panel and both exporters."""
+    stored = tuple(mw.emissive)
+    inputs = emission_inputs(mw.id_data)
+    if not inputs:
+        return stored
+    color, strength = inputs
+    rgb = tuple(color.default_value[:3])
+    # Older imports used the brightest channel twice. Preserve the original
+    # values for that setup, and for old panel edits on a dark shader.
+    if not mw.emission_synced and any(stored[:3]):
+        if not any(rgb) or (rgb == stored[:3] and strength.default_value == max(rgb)):
+            return stored
+    return tuple(c * strength.default_value for c in rgb) + (stored[3],)
+
+
+def update_emission(mw, context):
+    mat = mw.id_data
+    inputs = emission_inputs(mat)
+    if inputs:
+        color, strength = inputs
+        color.default_value = (*mw.emissive[:3], 1.0)
+        strength.default_value = 1.0
+        mw.emission_synced = True
+    mat.update_tag()
+
+
 def make_material(name, diffuse, ambient, specular, emissive, power, has_reflection, texture_path=None, texture_name=""):
     """Create a Blender material matching a MESHWORLD geom."""
     mat = bpy.data.materials.new(name=name or "Material")
@@ -49,13 +95,6 @@ def make_material(name, diffuse, ambient, specular, emissive, power, has_reflect
     principled.inputs["Base Color"].default_value = (
         diffuse[0], diffuse[1], diffuse[2], diffuse[3]
     )
-
-    # Emissive
-    if any(emissive[:3]):
-        principled.inputs["Emission Color"].default_value = (
-            emissive[0], emissive[1], emissive[2], 1.0
-        )
-        principled.inputs["Emission Strength"].default_value = max(emissive[:3]) or 1.0
 
     # Metallic/roughness approximation for preview (not exported, custom props are)
     avg_spec = (specular[0] + specular[1] + specular[2]) / 3.0
@@ -93,6 +132,7 @@ def make_material(name, diffuse, ambient, specular, emissive, power, has_reflect
 
 def texture_export_info(mat):
     """Resolve the binary reference and copy source together, without transcoding."""
+    mat = mat.original if mat else None
     mw = getattr(mat, "meshworld", None)
     name = mw.meshworld_texture if mw else ""
     source = None
@@ -123,13 +163,15 @@ def get_meshworld_material_data(mat):
     """Collect the Hamsterball material values for export."""
     if mat is None:
         return default_material_data()
+    # Evaluated materials can lag behind edits to the custom panel.
+    mat = mat.original
     mw = getattr(mat, "meshworld", None)
     if mw:
         return {
             "diffuse": tuple(mat.diffuse_color),
             "ambient": tuple(mw.ambient),
             "specular": tuple(mw.specular),
-            "emissive": tuple(mw.emissive),
+            "emissive": emission_value(mw),
             "power": mw.power,
             "has_reflection": 1 if mw.has_reflection else 0,
             "texture": texture_export_info(mat)[0],

@@ -2,6 +2,8 @@
 import bpy
 from bpy.types import Panel
 
+from .meshworld_material import emission_inputs
+
 
 class MESHWORLD_PT_material(Panel):
     bl_label = "Hamsterball Material"
@@ -25,13 +27,16 @@ class MESHWORLD_PT_material(Panel):
         layout.prop(mat, "diffuse_color", text="Diffuse")
         layout.prop(mw, "ambient")
         layout.prop(mw, "specular")
-        layout.prop(mw, "emissive")
+        layout.prop(mw, "emissive_display")
         layout.prop(mw, "power")
         layout.prop(mw, "has_reflection")
         layout.prop(mw, "meshworld_texture")
 
         layout.separator()
-        layout.label(text="Export uses these values (not PBR sliders).")
+        if emission_inputs(mat):
+            layout.label(text="Emissive = Color x Strength")
+        else:
+            layout.label(text="Emissive uses the panel value only.")
 
 
 class MESHWORLD_PT_scene(Panel):

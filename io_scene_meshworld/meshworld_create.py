@@ -2,6 +2,8 @@
 import bpy
 from bpy.types import Operator, Panel
 
+from .meshworld_format import REF_ORDER
+
 
 def clean_base_name(raw, prefix):
     base = (raw or "").strip()
@@ -24,7 +26,7 @@ class MESHWORLD_OT_add_ref_point(Operator):
         obj = context.active_object
         obj.name = name
         obj.empty_display_size = 0.4
-        obj.rotation_mode = "ZXY"
+        obj.rotation_mode = REF_ORDER
         obj.meshworld.is_ref_point = True
         return {"FINISHED"}
 

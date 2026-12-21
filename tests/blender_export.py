@@ -1,11 +1,13 @@
 """Run with blender -b --factory-startup --python-exit-code 1 -P tests/blender_export.py."""
+import io
+import math
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import io_scene_meshworld as addon
@@ -123,6 +125,121 @@ def check_model(folder):
     assert groups[0]["texture"] == "part.jpg"
 
 
+def check_emission(folder):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.object.empty_add()
+    start = bpy.context.object
+    start.name = "REF:START1-1"
+    start.meshworld.is_ref_point = True
+    bpy.ops.mesh.primitive_cube_add()
+    mat = bpy.data.materials.new("Glow")
+    mat.use_nodes = True
+    bpy.context.object.data.materials.append(mat)
+    mw = mat.meshworld
+    tree = mat.node_tree
+    shader = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
+    color = shader.inputs["Emission Color"]
+    strength = shader.inputs["Emission Strength"]
+    model = folder / "glow.MESH"
+    level = folder / "glow.MESHWORLD"
+
+    def check_files(expected):
+        assert tuple(mw.emissive_display) == expected
+        models.export_mesh(str(model))
+        groups, _, _ = models.meshio.read_mesh(model.read_bytes())
+        assert groups[0]["emissive"] == expected
+        export.export_meshworld(str(level))
+        reader = importer.fmt.MeshWorldReader(level.read_bytes())
+        importer.read_ref_points(reader)
+        importer.read_splines(reader)
+        importer.read_lights(reader)
+        reader.read_bytes(24)  # Background and ambient
+        reader.read_bytes(reader.read_s32() * 32)
+        reader.read_bytes(24)  # Root bounds
+        assert reader.read_s32() == 1
+        assert importer.read_mesh_node(reader)["geoms"][0]["emissive"] == expected
+
+    color.default_value = (1, 0, 0, 1)
+    strength.default_value = 5
+    check_files((5, 0, 0, 1))
+    mw.emissive_display = (0, 0.5, 0, 0.25)
+    assert tuple(color.default_value) == (0, 0.5, 0, 1)
+    assert strength.default_value == 1
+    check_files((0, 0.5, 0, 0.25))
+    strength.default_value = 0
+    check_files((0, 0, 0, 0.25))
+
+    # Preserve linked shader inputs. A game material stores one constant.
+    tree.links.new(tree.nodes.new("ShaderNodeRGB").outputs[0], color)
+    mw.emissive_display = (0.25, 1, 2, 1)
+    assert color.is_linked and strength.default_value == 0
+    check_files((0.25, 1, 2, 1))
+
+    emission = tree.nodes.new("ShaderNodeEmission")
+    output = tree.get_output_node("ALL")
+    tree.links.new(emission.outputs[0], output.inputs["Surface"])
+    emission.inputs["Color"].default_value = (0, 0.5, 1, 1)
+    emission.inputs["Strength"].default_value = 4
+    check_files((0, 2, 4, 1))
+
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    importer.import_meshworld(str(level))
+    mesh = next(o for o in bpy.context.scene.objects if o.type == "MESH")
+    mat = mesh.active_material
+    shader = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    assert tuple(shader.inputs["Emission Color"].default_value) == (0, 2, 4, 1)
+    assert shader.inputs["Emission Strength"].default_value == 1
+    assert tuple(mat.meshworld.emissive_display) == (0, 2, 4, 1)
+
+    # Reproduce the old double-scaled preview on an existing material.
+    mat.meshworld.emission_synced = False
+    shader.inputs["Emission Strength"].default_value = 4
+    assert tuple(mat.meshworld.emissive_display) == (0, 2, 4, 1)
+
+
+def check_reference_rotations():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+
+    def read_back(obj):
+        bpy.context.view_layer.update()
+        data = io.BytesIO()
+        export.write_ref_points(export.fmt.MeshWorldWriter(data), [obj])
+        reader = importer.fmt.MeshWorldReader(data.getvalue())
+        return importer.read_ref_points(reader)[0]["rotation"]
+
+    def expected(angles):
+        y, z, x = map(math.radians, angles)
+        return (Matrix.Rotation(y, 3, "Y") @ Matrix.Rotation(x, 3, "X")
+                @ Matrix.Rotation(z, 3, "Z"))
+
+    def check_matrix(a, b):
+        assert all((u - v).length < 2e-6 for u, v in zip(a, b)), (a, b)
+
+    for values in [(25, 0, 0), (0, 90, 0), (0, 0, 15), (-90, -180, 0),
+                   (31, -65, 22), (-135, 180, 90), (15, 20, 125),
+                   (-180, 0, float("nan"))]:
+        importer.build_ref_point(dict(name="REF:Test", position=(0, 0, 0),
+                                      rotation=values, properties=None))
+        obj = bpy.context.object
+        clean = tuple(v if math.isfinite(v) else 0 for v in values)
+        assert read_back(obj) == clean
+        check_matrix(obj.matrix_world.to_3x3(), expected(clean))
+
+    obj.rotation_euler = tuple(map(math.radians, (90, 20, 30)))
+    assert math.dist(read_back(obj), (20, 30, 90)) < 1e-5
+
+    # Edited references must be serialized in the same order even with a
+    # rotated parent or a different Blender rotation display mode.
+    parent = bpy.data.objects.new("Parent", None)
+    bpy.context.collection.objects.link(parent)
+    parent.rotation_euler.z = 0.6
+    obj.parent = parent
+    obj.rotation_euler = (0.25, -0.4, 0.9)
+    for mode in ("XYZ", "ZYX", "QUATERNION", "AXIS_ANGLE"):
+        obj.rotation_mode = mode
+        check_matrix(expected(read_back(obj)), obj.matrix_world.to_3x3())
+
+
 if __name__ == "__main__":
     if not bpy.app.background:
         raise RuntimeError("Run only in a fresh background Blender process")
@@ -131,4 +248,6 @@ if __name__ == "__main__":
     with TemporaryDirectory() as directory:
         check_export(Path(directory))
         check_model(Path(directory))
+        check_emission(Path(directory))
+    check_reference_rotations()
     print("Export regression checks passed")

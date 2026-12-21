@@ -37,6 +37,17 @@ Full documentation: [HamsterMall Wiki — Blender Add-on](https://github.com/kku
 3. Optional: choose a custom texture directory
 4. Click **Import MESHWORLD**
 
+### Reference rotations
+
+Version 1.0.2 fixes the axes and rotation order of REF empties. The three
+angles in a MESHWORLD file correspond to Blender Y, Z and X in degrees.
+The add-on uses ZXY Euler order and exports world orientation, including
+parent rotations. Unchanged references retain their original finite angles.
+Invalid angles such as the pitch of Expert Race's SAWBLADE2 default to zero.
+
+Existing .blend files keep their saved transforms. Reimport the original
+MESHWORLD to get corrected references before exporting an older project.
+
 ### Export
 
 1. **File → Export → Hamsterball MESHWORLD (.meshworld)**
@@ -54,7 +65,22 @@ Full documentation: [HamsterMall Wiki — Blender Add-on](https://github.com/kku
 
 ## Material editing
 
-Select any imported mesh and open the **Material Properties** tab. Scroll to the **Hamsterball Material** panel. The values in this panel are written verbatim to the MESHWORLD file on export.
+Select a mesh and open **Material Properties > Hamsterball Material**.
+The panel shows the game values exported to both MESH and MESHWORLD.
+
+**Emissive** adds color to the surface even in the dark. For a preview,
+use Material Preview or Rendered shading. A glow halo is a separate effect.
+
+- On a Principled BSDF or Emission shader connected directly to Material Output,
+  the exported RGB is the linear emission color multiplied by strength.
+  For example, a red value of 0.5 at strength 4 exports as 2.
+- Editing Emissive in the panel sets the shader color and resets strength
+  to 1. The panel's alpha is preserved independently.
+- If color or strength is linked, or the surface uses a more complex shader,
+  set Emissive in the panel for export. The add-on leaves those nodes alone.
+  Game materials store a constant emissive color.
+- For older imports with incorrect preview brightness, reapply the panel
+  color or reimport the original file to refresh the shader.
 
 ## Scene settings
 

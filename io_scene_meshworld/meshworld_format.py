@@ -186,36 +186,16 @@ def flip_uv_v(u, v):
     return (u, 1.0 - v)
 
 
-def quaternion_to_euler_zxy(q):
-    """Return (RotZ, RotY, RotX) in degrees from a (w, x, y, z) quaternion."""
-    w, x, y, z = q
-    # C# CreateFromYawPitchRoll order: yaw=Y, pitch=X, roll=Z
-    # The C# code wrote RotZ = ...YawPitchRoll(...).Z (roll)
-    # So we replicate the same extraction used in exporter.
-    # For simplicity, match the exporter math used by the C# code.
-    rY, rX, rZ, rW = x, y, -z, w
+# MeshWorldExport writes Max yaw, roll, pitch. In Blender these are
+# rotations about Y, Z (up), X. Euler order is separate from storage order.
+REF_ORDER = "ZXY"
 
-    denom_y = 1 - 2 * (rX * rX + rY * rY)
-    if denom_y != 0:
-        RotY = 180.0 * (2 * (rW * rX + rY * rZ)) / (denom_y * 3.14159265358979323846)
-        RotY = (180.0 / 3.14159265358979323846) * ((2 * (rW * rX + rY * rZ)) / denom_y)
-    else:
-        RotY = 0.0
 
-    denom_z = 1 - 2 * (rY * rY + rZ * rZ)
-    if denom_z != 0:
-        RotZ = (180.0 / 3.14159265358979323846) * ((2 * (rW * rZ + rX * rY)) / denom_z)
-    else:
-        RotZ = 0.0
+def ref_degrees_in(rotation):
+    y, z, x = rotation
+    return x, y, z
 
-    sin_x = 2 * (rW * rY - rZ * rX)
-    sin_x = max(-1.0, min(1.0, sin_x))
-    RotX = (180.0 / 3.14159265358979323846) * (asin(sin_x))
 
-    if abs(sin_x) > 0.99999:
-        if sin_x > 0:
-            RotY = 90.0
-        else:
-            RotY = -90.0
-
-    return (RotZ, RotY, RotX)
+def ref_degrees_out(rotation):
+    x, y, z = rotation
+    return y, z, x

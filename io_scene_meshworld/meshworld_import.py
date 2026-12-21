@@ -82,7 +82,7 @@ def read_ref_points(reader):
     for _ in range(count):
         name = "REF:" + reader.read_string()
         pos = fmt.convert_in(reader.read_vec3())
-        rot = reader.read_vec3()  # (RotZ, RotY, RotX) in degrees
+        rot = reader.read_vec3()  # Blender Y, Z, X in degrees
 
         has_color = reader.read_s32()
         props = None
@@ -301,19 +301,17 @@ def build_ref_point(rp):
     obj.name = rp["name"]
     obj.empty_display_size = 0.4
 
-    # Rotation: stored as (RotZ, RotY, RotX) degrees
-    rot = rp["rotation"]
-    obj.rotation_euler = (
-        math.radians(rot[2]),  # X
-        math.radians(rot[1]),  # Y
-        math.radians(rot[0]),  # Z
-    )
-    obj.rotation_mode = "ZXY"
+    # Set the order first: Blender converts an existing rotation on mode changes.
+    # Expert Race's SAWBLADE2 has a NaN pitch. Keep its other two angles.
+    angles = fmt.ref_degrees_in(rp["rotation"])
+    x, y, z = (v if math.isfinite(v) else 0.0 for v in angles)
+    obj.rotation_mode = fmt.REF_ORDER
+    obj.rotation_euler = tuple(map(math.radians, (x, y, z)))
 
     obj.meshworld.is_ref_point = True
-    obj.meshworld.ref_rotation_x = rot[2]
-    obj.meshworld.ref_rotation_y = rot[1]
-    obj.meshworld.ref_rotation_z = rot[0]
+    obj.meshworld.ref_rotation_x = x
+    obj.meshworld.ref_rotation_y = y
+    obj.meshworld.ref_rotation_z = z
 
     props = rp["properties"]
     if props:
