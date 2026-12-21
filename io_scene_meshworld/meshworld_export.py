@@ -1,12 +1,14 @@
 """Export Blender scene to MESHWORLD."""
 import bpy
+import filecmp
+from itertools import count
 import math
 import os
 import shutil
 from mathutils import Euler, Vector
 
 from . import meshworld_format as fmt
-from .meshworld_material import get_meshworld_material_data, texture_export_info
+from .meshworld_material import get_meshworld_material_data
 
 
 FOLDER_NAMES = {"RefPoints", "Splines", "Lights", "Level_Root", "SceneMetadata"}
@@ -55,9 +57,8 @@ def export_meshworld(filepath):
         write_splines(writer, splines)
         write_lights(writer, lights)
         write_background_and_ambient(writer, scene)
-        write_vertices_and_meshes(writer, geom_objects)
-
-        write_textures(filepath, geom_objects)
+        copies = write_vertices_and_meshes(writer, geom_objects, filepath)
+        write_textures(copies)
 
 
 def write_ref_points(writer, ref_points):
@@ -173,7 +174,7 @@ def write_background_and_ambient(writer, scene):
     writer.write_float(amb[2])
 
 
-def write_vertices_and_meshes(writer, geom_objects):
+def write_vertices_and_meshes(writer, geom_objects, filepath):
     verts = []
     meshes = []
 
@@ -185,6 +186,7 @@ def write_vertices_and_meshes(writer, geom_objects):
     if not verts:
         raise ValueError("No triangles to export after applying modifiers.")
 
+    copies = plan_textures(filepath, [g for m in meshes for g in m["geoms"]])
     writer.write_s32(len(verts))
     for v in verts:
         writer.write_vertex(v)
@@ -226,6 +228,7 @@ def write_vertices_and_meshes(writer, geom_objects):
             for s in g["strips"]:
                 writer.write_s32(s["triangle_count"])
                 writer.write_s32(s["vertex_offset"])
+    return copies
 
 
 def object_material_groups(obj, default_uv=(1.0, 1.0)):
@@ -361,24 +364,49 @@ def generate_vertex_strips(triangles):
     return strips
 
 
-def write_textures(filepath, geom_objects):
-    """Copy used textures to textures/ next to the MESHWORLD file."""
-    out_dir = os.path.dirname(filepath)
-    tex_dir = os.path.join(out_dir, "textures")
-    os.makedirs(tex_dir, exist_ok=True)
+def plan_textures(filepath, groups):
+    """Resolve names on exported groups only, before either binary is written."""
+    folder = os.path.join(os.path.dirname(filepath), "textures")
+    # Reserve explicit names first so floor_2.png cannot be stolen by a suffix.
+    reserved = {g["texture"].casefold() for g in groups if g["texture"]}
+    occupied = {}
+    if os.path.isdir(folder):
+        for filename in os.listdir(folder):
+            occupied[filename.casefold()] = (filename, os.path.join(folder, filename))
 
-    copied = set()
-    depsgraph = bpy.context.evaluated_depsgraph_get()
-    for obj in geom_objects:
-        evaluated = obj.evaluated_get(depsgraph)
-        for slot in evaluated.material_slots:
-            name, src = texture_export_info(slot.material)
-            if not src or name in copied or not os.path.isfile(src):
+    copies = {}
+    for group in groups:
+        name = group["texture"]
+        source = group.get("_texture_source")
+        if not name or not source or not os.path.isfile(source):
+            continue
+        base, ext = os.path.splitext(name)
+        for suffix in count(1):
+            candidate = name if suffix == 1 else f"{base}_{suffix}{ext}"
+            key = candidate.casefold()
+            if suffix > 1 and key in reserved:
                 continue
-            dst = os.path.join(tex_dir, name)
-            if not os.path.exists(dst) or not os.path.samefile(src, dst):
-                shutil.copy2(src, dst)
-            copied.add(name)
+            if key not in occupied:
+                occupied[key] = (candidate, source)
+                copies[os.path.join(folder, candidate)] = source
+                group["texture"] = candidate
+                break
+            used_name, used_source = occupied[key]
+            if os.path.isfile(used_source) and (
+                os.path.samefile(source, used_source)
+                or filecmp.cmp(source, used_source, shallow=False)
+            ):
+                group["texture"] = used_name
+                break
+    return copies
+
+
+def write_textures(copies):
+    """Never replace an unrelated texture, even if it appeared during export."""
+    for dst, src in copies.items():
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        with open(src, "rb") as original, open(dst, "xb") as output:
+            shutil.copyfileobj(original, output)
 
 
 def strip_blender_suffix(name):

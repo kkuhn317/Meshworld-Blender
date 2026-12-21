@@ -310,6 +310,7 @@ def get_meshworld_material_data(mat):
         return default_material_data()
     # Evaluated materials can lag behind edits to the custom panel.
     mat = mat.original
+    name, source = texture_export_info(mat)
     mw = getattr(mat, "meshworld", None)
     if mw:
         return {
@@ -319,7 +320,8 @@ def get_meshworld_material_data(mat):
             "emissive": emission_value(mw),
             "power": mw.power,
             "has_reflection": 1 if mw.has_reflection else 0,
-            "texture": texture_export_info(mat)[0],
+            "texture": name,
+            "_texture_source": source,
         }
 
     # No custom props: derive from Principled BSDF
@@ -345,7 +347,8 @@ def get_meshworld_material_data(mat):
         "emissive": (0.0, 0.0, 0.0, 1.0),
         "power": power,
         "has_reflection": 0,
-        "texture": texture_export_info(mat)[0],
+        "texture": name,
+        "_texture_source": source,
     }
 
 

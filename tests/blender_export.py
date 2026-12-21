@@ -271,6 +271,81 @@ def check_material_sync(folder):
     assert mat.meshworld.meshworld_texture == "connected.png"
 
 
+def check_texture_collisions(folder):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.object.empty_add()
+    bpy.context.object.name = "REF:START1-1"
+    bpy.context.object.meshworld.is_ref_point = True
+    bpy.ops.mesh.primitive_cube_add()
+    obj = bpy.context.object
+    images = []
+    for index, name in enumerate(("floor.png", "floor.png", "floor_2.png")):
+        path = folder / str(index) / name
+        path.parent.mkdir()
+        image = bpy.data.images.new("Floor", width=2, height=2)
+        image.pixels[:] = [index == 0, index == 1, index == 2, 1] * 4
+        image.filepath_raw = str(path)
+        image.file_format = "PNG"
+        image.save()
+        images.append(image)
+    originals = [Path(im.filepath_raw).read_bytes() for im in images]
+    assert len(set(originals)) == 3
+    for index in (0, 1, 0, 2):
+        mat = bpy.data.materials.new("Surface")
+        mat.use_nodes = True
+        mat.node_tree.nodes.new("ShaderNodeTexImage").image = images[index]
+        obj.data.materials.append(mat)
+
+    def verify(directory, slots, expected):
+        directory.mkdir()
+        textures = directory / "textures"
+        for face in obj.data.polygons:
+            face.material_index = face.index % len(slots)
+        bpy.context.view_layer.update()
+        for suffix in ("MESH", "MESHWORLD"):
+            path = directory / ("test." + suffix)
+            for _ in range(2):
+                if suffix == "MESH":
+                    models.export_mesh(str(path))
+                    groups, _, _ = models.meshio.read_mesh(path.read_bytes())
+                else:
+                    export.export_meshworld(str(path))
+                    reader = importer.fmt.MeshWorldReader(path.read_bytes())
+                    importer.read_ref_points(reader)
+                    importer.read_splines(reader)
+                    importer.read_lights(reader)
+                    reader.read_bytes(24)
+                    reader.read_bytes(reader.read_s32() * 32)
+                    reader.read_bytes(24)
+                    assert reader.read_s32() == 1
+                    groups = importer.read_mesh_node(reader)["geoms"]
+                assert [g["texture"] for g in groups] == expected
+                assert {f.name for f in textures.iterdir()} == set(expected)
+                for name, index in zip(expected, slots):
+                    assert (textures / name).read_bytes() == originals[index]
+
+    verify(folder / "pair", [0, 1, 0], ["floor.png", "floor_2.png", "floor.png"])
+    verify(folder / "reserved", [0, 1, 0, 2],
+           ["floor.png", "floor_3.png", "floor.png", "floor_2.png"])
+    # A different export in this directory already owns floor.png.
+    shared = folder / "pair"
+    protected = shared / "textures" / "floor.png"
+    for face in obj.data.polygons:
+        face.material_index = 3
+    obj.data.materials[3].meshworld.meshworld_texture = "FLOOR.png"
+    bpy.context.view_layer.update()
+    other = shared / "other.MESH"
+    models.export_mesh(str(other))
+    groups, _, _ = models.meshio.read_mesh(other.read_bytes())
+    assert groups[0]["texture"] == "FLOOR_3.png"
+    assert protected.read_bytes() == originals[0]
+    assert (shared / "textures" / "FLOOR_3.png").read_bytes() == originals[2]
+    assert obj.data.materials[3].meshworld.meshworld_texture == "FLOOR.png"
+    obj.data.materials[3].meshworld.meshworld_texture = ""
+    assert all(not mat.meshworld.meshworld_texture for mat in obj.data.materials)
+    assert [Path(im.filepath_raw).read_bytes() for im in images] == originals
+
+
 def check_reference_rotations():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
@@ -324,5 +399,6 @@ if __name__ == "__main__":
         check_model(Path(directory))
         check_emission(Path(directory))
         check_material_sync(Path(directory))
+        check_texture_collisions(Path(directory))
     check_reference_rotations()
     print("Export regression checks passed")

@@ -13,6 +13,7 @@ from .meshworld_material import make_material
 from .meshworld_export import (
     generate_vertex_strips,
     object_material_groups,
+    plan_textures,
     strip_blender_suffix,
     show_warning,
     write_textures,
@@ -150,6 +151,7 @@ def export_mesh(filepath):
     bbox_min = (min(xs), min(ys), min(zs))
     bbox_max = (max(xs), max(ys), max(zs))
 
+    copies = plan_textures(filepath, groups)
     with fmt.atomic_output(filepath) as f:
         meshio.write_mesh(f, groups, bbox_min, bbox_max)
-        write_textures(filepath, objs)
+        write_textures(copies)

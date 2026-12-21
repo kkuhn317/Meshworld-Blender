@@ -80,7 +80,12 @@ opacity and lighting.
 - For a directly connected image, the panel multiplies the texture by the
   diffuse tint and its opacity by Alpha. Use white and Alpha 1 to keep
   the original image colors and opacity. The exporter prefers the image
-  connected to Base Color. Use distinct filenames for different textures.
+  connected to Base Color.
+- If different images share a filename, both exporters give the copies
+  unique names such as `floor.png` and `floor_2.png` and write those names
+  into the exported materials. The originals stay unchanged. Existing files
+  with matching content are reused. Different content gets a new filename
+  so another model in the same folder keeps its textures.
 - Specular adjusts highlight color and strength. Power adjusts roughness.
   These previews approximate game lighting. Edit the game values in the
   panel for export. Ambient and Has Reflection remain game-specific.
