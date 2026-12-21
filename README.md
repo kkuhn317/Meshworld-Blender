@@ -68,6 +68,25 @@ MESHWORLD to get corrected references before exporting an older project.
 Select a mesh and open **Material Properties > Hamsterball Material**.
 The panel shows the game values exported to both MESH and MESHWORLD.
 
+**Diffuse** controls the color shown in Solid shading when the viewport
+color is set to Material. On imported materials and materials edited with
+this control, the add-on also synchronizes the viewport color with the
+Principled BSDF. Use Material Preview or Rendered shading to see textures,
+opacity and lighting.
+
+- A plain Principled material uses Base Color and Alpha. You can edit these
+  in the shader or in the Hamsterball panel. For an older import, reapply
+  Diffuse in the panel to initialize synchronization.
+- For a directly connected image, the panel multiplies the texture by the
+  diffuse tint and its opacity by Alpha. Use white and Alpha 1 to keep
+  the original image colors and opacity. The exporter prefers the image
+  connected to Base Color. Use distinct filenames for different textures.
+- Specular adjusts highlight color and strength. Power adjusts roughness.
+  These previews approximate game lighting. Edit the game values in the
+  panel for export. Ambient and Has Reflection remain game-specific.
+- Custom links are preserved. A complex shader network can look different
+  from the single texture and constant colors supported by the game.
+
 **Emissive** adds color to the surface even in the dark. For a preview,
 use Material Preview or Rendered shading. A glow halo is a separate effect.
 

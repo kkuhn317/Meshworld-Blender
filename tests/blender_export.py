@@ -197,6 +197,80 @@ def check_emission(folder):
     assert tuple(mat.meshworld.emissive_display) == (0, 2, 4, 1)
 
 
+def check_material_sync(folder):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.object.empty_add()
+    bpy.context.object.name = "REF:START1-1"
+    bpy.context.object.meshworld.is_ref_point = True
+    bpy.ops.mesh.primitive_cube_add()
+    cube = bpy.context.object
+    mat = bpy.data.materials.new("Tint")
+    mat.use_nodes = True
+    cube.data.materials.append(mat)
+    mw = mat.meshworld
+    tree = mat.node_tree
+    shader = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
+    base = shader.inputs["Base Color"]
+    alpha = shader.inputs["Alpha"]
+    base.default_value = (1, 0, 0, 1)
+    alpha.default_value = 0.25
+    assert export.get_meshworld_material_data(mat)["diffuse"] == (1, 0, 0, 0.25)
+
+    mw.diffuse = (0, 1, 0, 0.5)
+    assert tuple(mat.diffuse_color) == (0, 1, 0, 0.5)
+    assert base.default_value[:3] == (0, 1, 0) and alpha.default_value == 0.5
+    mw.specular = (0, 2, 4, 1)
+    mw.power = 30
+    assert shader.inputs["Specular Tint"].default_value[:3] == (0, 0.5, 1)
+    assert shader.inputs["Roughness"].default_value == 0.5
+    assert tuple(mw.specular) == (0, 2, 4, 1)
+    bpy.context.view_layer.update()
+    base.default_value = (0, 0, 1, 1)
+    alpha.default_value = 0.75
+    bpy.context.view_layer.update()
+    assert tuple(mat.diffuse_color) == tuple(mw.diffuse) == (0, 0, 1, 0.75)
+    mat.diffuse_color = (1, 1, 0, 0.25)
+    bpy.context.view_layer.update()
+    assert base.default_value[:3] == (1, 1, 0) and alpha.default_value == 0.25
+
+    for name in ("unused", "connected"):
+        image = bpy.data.images.new(name, width=2, height=2)
+        image.filepath_raw = str(folder / (name + ".png"))
+        image.file_format = "PNG"
+        image.save()
+        tex = tree.nodes.new("ShaderNodeTexImage")
+        tex.image = image
+    tree.links.new(tex.outputs["Color"], base)
+    tree.links.new(tex.outputs["Alpha"], alpha)
+    mw.diffuse = (0.25, 1, 0.5, 1)
+    mw.diffuse[3] = 0.5
+    tint = base.links[0].from_node
+    opacity = alpha.links[0].from_node
+    assert tint.blend_type == opacity.operation == "MULTIPLY"
+    assert tint.inputs[1].links[0].from_node == tex
+    assert opacity.inputs[0].links[0].from_socket == tex.outputs["Alpha"]
+    assert tint.inputs[2].default_value[:3] == (0.25, 1, 0.5)
+    assert opacity.inputs[1].default_value == 0.5
+    assert sum(bool(n.get("mw_tint")) for n in tree.nodes) == 2
+
+    model = folder / "tint.MESH"
+    level = folder / "tint.MESHWORLD"
+    models.export_mesh(str(model))
+    export.export_meshworld(str(level))
+    groups, _, _ = models.meshio.read_mesh(model.read_bytes())
+    assert groups[0]["diffuse"] == (0.25, 1, 0.5, 0.5)
+    assert groups[0]["texture"] == "connected.png"
+    assert not (folder / "textures" / "unused.png").exists()
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    importer.import_meshworld(str(level), str(folder / "textures"))
+    mesh = next(o for o in bpy.context.scene.objects if o.type == "MESH")
+    mat = mesh.active_material
+    assert tuple(mat.meshworld.diffuse) == (0.25, 1, 0.5, 0.5)
+    assert tuple(mat.diffuse_color) == tuple(mat.meshworld.diffuse)
+    assert sum(bool(n.get("mw_tint")) for n in mat.node_tree.nodes) == 2
+    assert mat.meshworld.meshworld_texture == "connected.png"
+
+
 def check_reference_rotations():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
@@ -249,5 +323,6 @@ if __name__ == "__main__":
         check_export(Path(directory))
         check_model(Path(directory))
         check_emission(Path(directory))
+        check_material_sync(Path(directory))
     check_reference_rotations()
     print("Export regression checks passed")

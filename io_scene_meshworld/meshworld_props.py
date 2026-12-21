@@ -10,7 +10,10 @@ from bpy.props import (
 )
 from bpy.types import Material, Object, Scene
 
-from .meshworld_material import emission_value, update_emission
+from .meshworld_material import (
+    diffuse_value, set_diffuse, sync_diffuse, update_specular, update_power,
+    emission_value, update_emission,
+)
 
 
 def set_emission(mw, value):
@@ -18,7 +21,14 @@ def set_emission(mw, value):
 
 
 class MeshWorldMaterialProps(bpy.types.PropertyGroup):
+    synced_diffuse: FloatVectorProperty(size=4, options={"HIDDEN"})
+    diffuse: FloatVectorProperty(
+        name="Diffuse", subtype="COLOR", size=4, min=0.0, soft_max=1.0,
+        default=(0.8, 0.8, 0.8, 1.0), get=diffuse_value, set=set_diffuse,
+        options={"SKIP_SAVE"},
+    )
     specular: FloatVectorProperty(
+        update=update_specular,
         name="Specular",
         subtype="COLOR",
         size=4,
@@ -58,6 +68,7 @@ class MeshWorldMaterialProps(bpy.types.PropertyGroup):
         default=(0.0, 0.0, 0.0, 1.0),
     )
     power: FloatProperty(
+        update=update_power,
         name="Power",
         description="Specular power / shininess",
         default=10.0,
@@ -129,9 +140,11 @@ def register():
     Material.meshworld = PointerProperty(type=MeshWorldMaterialProps)
     Object.meshworld = PointerProperty(type=MeshWorldObjectProps)
     Scene.meshworld = PointerProperty(type=MeshWorldSceneProps)
+    bpy.app.handlers.depsgraph_update_post.append(sync_diffuse)
 
 
 def unregister():
+    bpy.app.handlers.depsgraph_update_post.remove(sync_diffuse)
     del Scene.meshworld
     del Object.meshworld
     del Material.meshworld

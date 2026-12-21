@@ -24,7 +24,8 @@ class MESHWORLD_PT_material(Panel):
             return
         mw = mat.meshworld
 
-        layout.prop(mat, "diffuse_color", text="Diffuse")
+        layout.prop(mw, "diffuse")
+        layout.prop(mw, "diffuse", index=3, text="Alpha", slider=True)
         layout.prop(mw, "ambient")
         layout.prop(mw, "specular")
         layout.prop(mw, "emissive_display")
